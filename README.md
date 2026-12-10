@@ -18,6 +18,8 @@
 
 ## Versiones de DataGuardMX
 
+[![CI](https://github.com/Miriam-Edith/DataGuardMX/actions/workflows/ci.yml/badge.svg)](https://github.com/Miriam-Edith/DataGuardMX/actions/workflows/ci.yml)
+
 | Versión | Código | Cómo abrirla |
 | --- | --- | --- |
 | Web clásica | [`frontend/`](./frontend/) | Sigue las instrucciones de instalación con Docker de este README. |
