@@ -1,0 +1,321 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: usuarios
+    // Document ID: {userId} (must match Firebase Auth UID)
+    // Fields:
+    //   - id: string (required, immutable, must equal userId)
+    //   - email: string (required, immutable, valid email format, 5..254 chars)
+    //   - nombre: string (required, 1..120 chars)
+    //   - role: string (required, immutable on update; create allows 'ciudadano' | 'empresa';
+    //                   'admin' may only be provisioned out-of-band via Admin SDK / Console)
+    //   - is_active: bool (required; must be true on create; only active admin may update)
+    //   - createdAt: string (required, immutable, ISO 8601 date string, 19..40 chars)
+    //   - updatedAt: string (required, ISO 8601 date string, 19..40 chars)
+    //   - telefono: string | null (optional, <= 30 chars if string)
+    //   - empresa_nombre: string | null (optional, <= 150 chars if string)
+    //
+    // Collection: alertas
+    // Document ID: {alertaId}
+    // Fields:
+    //   - user_id: string (required, immutable, must match request.auth.uid on create)
+    //   - mensaje: string (required, immutable on update, 1..500 chars)
+    //   - severidad: string (required, immutable on update, 'alta' | 'media' | 'baja')
+    //   - leida: bool (required, updatable by owner)
+    //   - createdAt: string (required, immutable, ISO 8601 date string, 19..40 chars)
+    //   - updatedAt: string (optional, updatable by owner, ISO 8601 date string, 19..40 chars)
+    //
+    // Collection: reportes
+    // Document ID: {reporteId}
+    // Fields (authenticated community feed; contains no user PII):
+    //   - user_id: string (required, immutable, must match request.auth.uid on create)
+    //   - tipo_contaminante: string (required, 1..120 chars)
+    //   - ubicacion: string (required, 1..300 chars)
+    //   - descripcion: string (required, 1..2000 chars)
+    //   - latitud: number | null (optional, -90..90 if number)
+    //   - longitud: number | null (optional, -180..180 if number)
+    //   - createdAt: string (required, immutable, ISO 8601 date string, 19..40 chars)
+    //   - updatedAt: string (optional, ISO 8601 date string, 19..40 chars)
+    //
+    // Collection: consentimientos
+    // Document ID: {consentimientoId}
+    // Fields:
+    //   - user_id: string (required, immutable, must match request.auth.uid on create)
+    //   - empresa: string (required, immutable on update, 1..150 chars)
+    //   - finalidad: string (required, immutable on update, 1..300 chars)
+    //   - vigencia: string (required, immutable on update, 1..100 chars)
+    //   - estado: string (required, must be 'activo' on create; 'activo' | 'revocado' on update)
+    //   - createdAt: string (required, immutable, ISO 8601 date string, 19..40 chars)
+    //   - updatedAt: string (optional, updatable by owner, ISO 8601 date string, 19..40 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the resource by UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via its user_id field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.user_id;
+    }
+
+    // Verify user_id on create matches the authenticated user
+    function uidUnchanged() {
+      return isAuthenticated() && request.resource.data.user_id == request.auth.uid;
+    }
+
+    // Ensure user_id is not modified on update
+    function uidNotModified() {
+      return request.resource.data.user_id == resource.data.user_id;
+    }
+
+    // Verify the caller is an active administrator in usuarios/{uid}
+    function isAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.is_active == true;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the resulting document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields did not change on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string field length bounds
+    function validStringLength(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    // Validate email format and RFC length bounds
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate ISO 8601 date string format (YYYY-MM-DDTHH:MM:SS...) with length bound
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // Validate optional nullable string within max length
+    function isValidOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Validate optional nullable coordinate within valid geographic range
+    function isValidOptionalCoordinate(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidUsuario(data, userId) {
+      return hasOnlyAllowedFields([
+          'id', 'email', 'nombre', 'role', 'is_active',
+          'createdAt', 'updatedAt', 'telefono', 'empresa_nombre'
+        ]) &&
+        hasRequiredFields([
+          'id', 'email', 'nombre', 'role', 'is_active',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string &&
+        data.id == userId &&
+        isValidEmail(data.email) &&
+        validStringLength(data.nombre, 1, 120) &&
+        data.role in ['ciudadano', 'empresa', 'admin'] &&
+        data.is_active is bool &&
+        isValidDateString(data.createdAt) &&
+        isValidDateString(data.updatedAt) &&
+        isValidOptionalNullableString(data, 'telefono', 30) &&
+        isValidOptionalNullableString(data, 'empresa_nombre', 150);
+    }
+
+    function isValidAlerta(data) {
+      return hasOnlyAllowedFields([
+          'user_id', 'mensaje', 'severidad', 'leida', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'user_id', 'mensaje', 'severidad', 'leida', 'createdAt'
+        ]) &&
+        validStringLength(data.user_id, 1, 128) &&
+        validStringLength(data.mensaje, 1, 500) &&
+        data.severidad in ['alta', 'media', 'baja'] &&
+        data.leida is bool &&
+        isValidDateString(data.createdAt) &&
+        (!('updatedAt' in data) || isValidDateString(data.updatedAt));
+    }
+
+    function isValidReporte(data) {
+      return hasOnlyAllowedFields([
+          'user_id', 'tipo_contaminante', 'ubicacion', 'descripcion',
+          'latitud', 'longitud', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'user_id', 'tipo_contaminante', 'ubicacion', 'descripcion', 'createdAt'
+        ]) &&
+        validStringLength(data.user_id, 1, 128) &&
+        validStringLength(data.tipo_contaminante, 1, 120) &&
+        validStringLength(data.ubicacion, 1, 300) &&
+        validStringLength(data.descripcion, 1, 2000) &&
+        isValidOptionalCoordinate(data, 'latitud', -90, 90) &&
+        isValidOptionalCoordinate(data, 'longitud', -180, 180) &&
+        isValidDateString(data.createdAt) &&
+        (!('updatedAt' in data) || isValidDateString(data.updatedAt));
+    }
+
+    function isValidConsentimiento(data) {
+      return hasOnlyAllowedFields([
+          'user_id', 'empresa', 'finalidad', 'vigencia',
+          'estado', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'user_id', 'empresa', 'finalidad', 'vigencia', 'estado', 'createdAt'
+        ]) &&
+        validStringLength(data.user_id, 1, 128) &&
+        validStringLength(data.empresa, 1, 150) &&
+        validStringLength(data.finalidad, 1, 300) &&
+        validStringLength(data.vigencia, 1, 100) &&
+        data.estado in ['activo', 'revocado'] &&
+        isValidDateString(data.createdAt) &&
+        (!('updatedAt' in data) || isValidDateString(data.updatedAt));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profiles (contains PII: email, telefono)
+    match /usuarios/{userId} {
+      // Owner or active admin may fetch an individual profile; only active admin may list all users
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      // Users may create only their own profile with non-privileged roles and active status
+      allow create: if isOwner(userId) &&
+        isValidUsuario(request.resource.data, userId) &&
+        request.resource.data.role in ['ciudadano', 'empresa'] &&
+        request.resource.data.is_active == true;
+
+      // Owner may update profile details only; active admin may update activation status and updatedAt only
+      allow update: if isValidUsuario(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['id', 'email', 'role', 'createdAt']) &&
+        (
+          (
+            isOwner(userId) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'nombre', 'telefono', 'empresa_nombre', 'updatedAt'
+            ]) &&
+            areImmutableFieldsUnchanged(['is_active'])
+          ) ||
+          (
+            isAdmin() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'is_active', 'updatedAt'
+            ])
+          )
+        );
+
+      // Account deletion via client is disabled
+      allow delete: if false;
+    }
+
+    // Security alerts (strictly user-scoped)
+    match /alertas/{alertaId} {
+      allow read: if isDocOwner();
+
+      allow create: if uidUnchanged() &&
+        isValidAlerta(request.resource.data);
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        isValidAlerta(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'leida', 'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged(['user_id', 'mensaje', 'severidad', 'createdAt']);
+
+      allow delete: if isDocOwner();
+    }
+
+    // Incident reports (authenticated community feed; owner-only mutations)
+    match /reportes/{reporteId} {
+      allow read: if isAuthenticated();
+
+      allow create: if uidUnchanged() &&
+        isValidReporte(request.resource.data);
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        isValidReporte(request.resource.data) &&
+        areImmutableFieldsUnchanged(['user_id', 'createdAt']);
+
+      allow delete: if isDocOwner();
+    }
+
+    // ARCO privacy consents (strictly user-scoped)
+    match /consentimientos/{consentimientoId} {
+      allow read: if isDocOwner();
+
+      allow create: if uidUnchanged() &&
+        isValidConsentimiento(request.resource.data) &&
+        request.resource.data.estado == 'activo';
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        isValidConsentimiento(request.resource.data) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'estado', 'updatedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'user_id', 'empresa', 'finalidad', 'vigencia', 'createdAt'
+        ]);
+
+      allow delete: if isDocOwner();
+    }
+
+    // Default deny fallback for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
