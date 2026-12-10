@@ -37,3 +37,83 @@ jobs:
           cache-dependency-path: web-pwa/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  sonarqube:
+    name: SonarQube y Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Iniciar SonarQube Community Build
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+        run: |
+          docker run -d --rm --name dataguard-sonar \
+            -p 127.0.0.1:9000:9000 -e SONAR_ES_BOOTSTRAP_CHECKS_DISABLE=true \
+            sonarqube:26.12.0.136340-community
+          for attempt in $(seq 1 90); do
+            if curl -fs "$SONAR_HOST_URL/api/system/status" | jq -e '.status == "UP"' > /dev/null; then
+              ready=true
+              break
+            fi
+            sleep 5
+          done
+          if [[ "${ready:-false}" != true ]]; then
+            docker logs --tail 80 dataguard-sonar
+            exit 1
+          fi
+          password=$(openssl rand -hex 24)
+          curl -fsS -u admin:admin -X POST \
+            --data-urlencode login=admin --data-urlencode previousPassword=admin \
+            --data-urlencode "password=$password" "$SONAR_HOST_URL/api/users/change_password"
+          curl -fsS -u "admin:$password" -X POST \
+            --data-urlencode project=dataguardmx-api --data-urlencode 'name=DataGuardMX API' \
+            "$SONAR_HOST_URL/api/projects/create" > /dev/null
+          token=$(curl -fsS -u "admin:$password" -X POST \
+            --data-urlencode name=ci --data-urlencode type=PROJECT_ANALYSIS_TOKEN \
+            --data-urlencode projectKey=dataguardmx-api \
+            "$SONAR_HOST_URL/api/user_tokens/generate" | jq -er '.token')
+          echo "::add-mask::$token"
+          echo "::add-mask::$password"
+          echo "SONAR_TOKEN=$token" >> "$GITHUB_ENV"
+          echo "SONAR_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "SONAR_HOST_URL=$SONAR_HOST_URL" >> "$GITHUB_ENV"
+      - name: Analizar API y esperar el Quality Gate
+        run: |
+          # El servidor temporal mide el código de la revisión que GitHub ha preparado.
+          # Community Build analiza el proyecto principal sin parámetros de PR.
+          GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
+            npx --yes @sonar/scan@5.1.0 -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300
+      - name: Publicar resultado del Quality Gate
+        if: ${{ always() && env.SONAR_ADMIN_PASSWORD != '' }}
+        run: |
+          curl -fsS -u "admin:$SONAR_ADMIN_PASSWORD" \
+            "$SONAR_HOST_URL/api/qualitygates/project_status?projectKey=dataguardmx-api" \
+            -o quality-gate.json
+          jq -r '"Quality Gate: " + .projectStatus.status' quality-gate.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && hashFiles('quality-gate.json') != '' }}
+        with:
+          name: sonar-quality-gate
+          path: quality-gate.json
+      - name: Detener SonarQube
+        if: always()
+        run: docker rm -f dataguard-sonar 2>/dev/null || true
+
+  notificar:
+    name: Notificar fallo de CI
+    needs: [mobile, pwa, sonarqube]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enviar o comprobar alerta de Discord
+        env:
+          DISCORD_CI_WEBHOOK: ${{ github.event_name == 'push' && secrets.DISCORD_CI_WEBHOOK || '' }}
+          CI_RESULTS: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/notify_ci.py
