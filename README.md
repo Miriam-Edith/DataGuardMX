@@ -16,6 +16,14 @@
 
 ---
 
+## Versiones de DataGuardMX
+
+| Versión | Código | Cómo abrirla |
+| --- | --- | --- |
+| Web clásica | [`frontend/`](./frontend/) | Sigue las instrucciones de instalación con Docker de este README. |
+| PWA | [`web-pwa/`](./web-pwa/) | [Abrir la PWA publicada](https://h-awp-5e38c.web.app). |
+| App móvil Flutter | [`mobile/`](./mobile/) | Consulta la [guía de Flutter](./mobile/README.md) para ejecutarla en Android. |
+
 ## 🎬 Demo (Animación)
 
 <p align="center">
