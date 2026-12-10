@@ -219,6 +219,8 @@ El acceso universitario, la retención, las integraciones y la grabación de reu
 | Comunicación | Matriz, dictamen, seis canales y horario propuesto. Falta activar Teams y verificar la integración de CI. |
 | Demo | Recorrido narrado del mapa, de la vista local del tablero y de la configuración propuesta de Teams. La demo final del espacio activo se completa después de verificar ambas integraciones. |
 
+[Plan en PDF](./evidencias/plan-devops-movil.pdf) | [Demo narrada (3:37)](./evidencias/demo-plan-devops.mp4)
+
 ### Referencias consultadas
 
 1. GitHub. (s. f.). [GitHub Actions](https://docs.github.com/actions) y [Planning and tracking with Projects](https://docs.github.com/issues/planning-and-tracking-with-projects).
