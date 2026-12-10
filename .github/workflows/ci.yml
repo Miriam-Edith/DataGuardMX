@@ -67,19 +67,22 @@ jobs:
             docker logs --tail 80 dataguard-sonar
             exit 1
           fi
-          password=$(openssl rand -hex 24)
-          curl -fsS -u admin:admin -X POST \
+          password="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "Rotar credencial del servidor temporal"
+          curl --fail-with-body -sS -u admin:admin -X POST \
             --data-urlencode login=admin --data-urlencode previousPassword=admin \
             --data-urlencode "password=$password" "$SONAR_HOST_URL/api/users/change_password"
-          curl -fsS -u "admin:$password" -X POST \
+          echo "Crear proyecto de análisis"
+          curl --fail-with-body -sS -u "admin:$password" -X POST \
             --data-urlencode project=dataguardmx-api --data-urlencode 'name=DataGuardMX API' \
-            "$SONAR_HOST_URL/api/projects/create" > /dev/null
-          token=$(curl -fsS -u "admin:$password" -X POST \
+            "$SONAR_HOST_URL/api/projects/create"
+          echo "Crear token restringido al proyecto"
+          token=$(curl --fail-with-body -sS -u "admin:$password" -X POST \
             --data-urlencode name=ci --data-urlencode type=PROJECT_ANALYSIS_TOKEN \
             --data-urlencode projectKey=dataguardmx-api \
             "$SONAR_HOST_URL/api/user_tokens/generate" | jq -er '.token')
           echo "::add-mask::$token"
-          echo "::add-mask::$password"
           echo "SONAR_TOKEN=$token" >> "$GITHUB_ENV"
           echo "SONAR_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
           echo "SONAR_HOST_URL=$SONAR_HOST_URL" >> "$GITHUB_ENV"
