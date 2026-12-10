@@ -1,0 +1,38 @@
+{
+  "repository": "Miriam-Edith/DataGuardMX",
+  "protection": {
+    "branch": "main",
+    "required_approvals": 1,
+    "required_checks": [
+      "mobile",
+      "pwa"
+    ],
+    "up_to_date": true,
+    "applies_to_admins": true,
+    "resolve_conversations": true,
+    "force_push": false,
+    "deletion": false
+  },
+  "pr": {
+    "number": 5,
+    "state": "open",
+    "base": "main",
+    "head": "feature/login-validation",
+    "mergeable_state": "blocked",
+    "url": "https://github.com/Miriam-Edith/DataGuardMX/pull/5"
+  },
+  "checks": [
+    {
+      "name": "pwa",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/Miriam-Edith/DataGuardMX/actions/runs/48492351855/job/148966086423"
+    },
+    {
+      "name": "mobile",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/Miriam-Edith/DataGuardMX/actions/runs/48492351855/job/148966085724"
+    }
+  ]
+}
