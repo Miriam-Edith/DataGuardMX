@@ -12,3 +12,9 @@ Mientras hay una ejecución activa, el panel consulta GitHub cada 20 segundos. E
 4. Desde `mobile/`, ejecuta `flutter test test/ci_pipeline_test.dart` para comprobar la lectura de pasos y el estado cuando el trabajo móvil está ausente.
 
 La app usa la API pública en modo lectura, sin token integrado. El diagnóstico se deriva de reglas sobre los estados publicados por GitHub.
+
+## Evidencia de la práctica
+
+- [Video narrado del progreso (1:05)](./video-pipeline-ci.mp4).
+- [PR #6](https://github.com/Miriam-Edith/DataGuardMX/pull/6) y [ejecución real de referencia](https://github.com/Miriam-Edith/DataGuardMX/actions/runs/48572086768).
+- La secuencia muestra capturas del widget Flutter con estados registrados de GitHub: preparación de Flutter, dependencias, pruebas y finalización del trabajo móvil.
