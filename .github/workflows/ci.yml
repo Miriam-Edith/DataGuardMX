@@ -23,8 +23,6 @@ jobs:
           channel: stable
       - run: flutter pub get
       - run: flutter test
-      - name: Fallo controlado para evidencia
-        run: exit 1
   pwa:
     runs-on: ubuntu-latest
     defaults:
