@@ -1,0 +1,9 @@
+ID,Title,Body,Status,Priority,Sprint
+HU-01,Entrar con Google,Seleccionar una cuenta en Android y llegar al panel.,Done,Must,Sprint 0
+HU-02,Consultar el nivel de riesgo,El ViewModel devuelve el riesgo inicial esperado sin alertas ni reportes.,Done,Must,Sprint 0
+HU-03,Escanear mi correo,Mostrar el resultado exitoso y permitir reintento ante fallo de red.,Review,Must,Sprint 0
+HU-04,Consultar incidentes en lista y mapa,Alternar lista y mapa y ubicar un reporte con coordenadas.,To-Do,Should,Sprint 0
+HU-05,Registrar un consentimiento,Consultar el registro asociado a la cuenta al recargar.,Backlog,Should,Sprint 0
+HU-06,Validar una versión candidata Android,Instalar el APK y registrar arranque acceso y escaneo.,To-Do,Must,Sprint 0
+HU-07,Verificar automáticamente las pruebas Flutter,Publicar el check mobile y bloquear el merge cuando falla.,Done,Must,Sprint 0
+HU-08,Medir cierres y latencia,Ver un evento de prueba y una traza en QA.,Backlog,Could,Sprint 0

@@ -16,6 +16,10 @@
 
 ---
 
+## Desarrollo de la app móvil
+
+[Plan DevOps del proyecto móvil](./docs/devops-movil/) · [Sprint 0](./docs/devops-movil/#7-sprint-0-y-tablero) · [Cómo ejecutar las pruebas](./ci/)
+
 ## Versiones de DataGuardMX
 
 [![CI](https://github.com/Miriam-Edith/DataGuardMX/actions/workflows/ci.yml/badge.svg)](https://github.com/Miriam-Edith/DataGuardMX/actions/workflows/ci.yml)
