@@ -8,27 +8,30 @@ import 'package:dataguardmx_app/presentation/viewmodels/search_viewmodel.dart';
 
 void main() {
   group('DataGuardMX - 5 Pruebas Automatizadas (Patrón AAA)', () {
-    test('Prueba 1: UserModel.fromJson parsea rol empresa y valores por defecto', () {
-      // ARRANGE: Preparar el JSON simulado de un usuario con rol empresa
-      final json = <String, dynamic>{
-        'id': 42,
-        'email': 'contacto@empresa.mx',
-        'role': 'empresa',
-        'nombre': 'Ana López',
-        'empresa_nombre': 'Seguridad MX S.A.',
-        'is_active': true,
-      };
+    test(
+      'Prueba 1: UserModel.fromJson parsea rol empresa y valores por defecto',
+      () {
+        // ARRANGE: Preparar el JSON simulado de un usuario con rol empresa
+        final json = <String, dynamic>{
+          'id': 42,
+          'email': 'contacto@empresa.mx',
+          'role': 'empresa',
+          'nombre': 'Ana López',
+          'empresa_nombre': 'Seguridad MX S.A.',
+          'is_active': true,
+        };
 
-      // ACT: Ejecutar la conversión desde JSON a UserModel
-      final user = UserModel.fromJson(json);
+        // ACT: Ejecutar la conversión desde JSON a UserModel
+        final user = UserModel.fromJson(json);
 
-      // ASSERT: Verificar propiedades, getters de rol y serialización
-      expect(user.id, 42);
-      expect(user.email, 'contacto@empresa.mx');
-      expect(user.isEmpresa, isTrue);
-      expect(user.isAdmin, isFalse);
-      expect(user.empresaNombre, 'Seguridad MX S.A.');
-    });
+        // ASSERT: Verificar propiedades, getters de rol y serialización
+        expect(user.id, 42);
+        expect(user.email, 'contacto@empresa.mx');
+        expect(user.isEmpresa, isTrue);
+        expect(user.isAdmin, isFalse);
+        expect(user.empresaNombre, 'Seguridad MX S.A.');
+      },
+    );
 
     test('Prueba 2: ReporteModel.fromJson parsea coordenadas GPS y valores faltantes', () {
       // ARRANGE: Preparar JSON con coordenadas en texto y sin campos opcionales
@@ -96,8 +99,7 @@ void main() {
       // ASSERT: Validar el filtro seleccionado y el estado inicial del Agente CI
       expect(searchVm.selectedType, 'incidente');
       expect(searchVm.results, isEmpty);
-      expect(ciVm.stages, isEmpty);
-      expect(ciVm.overallStatus, 'success');
+      expect(ciVm.pipeline, isNull);
     });
   });
 }
