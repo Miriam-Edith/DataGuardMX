@@ -39,13 +39,16 @@ class _IncidentesViewState extends State<IncidentesView> {
     }
   }
 
-  Future<void> _showCreateModal() async {
-    final tipoCtrl = TextEditingController(text: 'Filtración de datos');
-    final ubicacionCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
+  Future<void> _showReporteModal([ReporteModel? reporte]) async {
+    final tipoCtrl = TextEditingController(
+      text: reporte?.tipo ?? 'Filtración de datos',
+    );
+    final ubicacionCtrl = TextEditingController(text: reporte?.ubicacion);
+    final descCtrl = TextEditingController(text: reporte?.descripcion);
     double? lat;
     double? lng;
     bool gettingLoc = false;
+    bool saving = false;
 
     await showModalBottomSheet(
       context: context,
@@ -63,9 +66,14 @@ class _IncidentesViewState extends State<IncidentesView> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Reportar incidente de datos',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                Text(
+                  reporte == null
+                      ? 'Reportar incidente de datos'
+                      : 'Editar incidente',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -90,68 +98,92 @@ class _IncidentesViewState extends State<IncidentesView> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: gettingLoc
-                      ? null
-                      : () async {
-                          final vm = context.read<DashboardViewModel>();
-                          setModalState(() => gettingLoc = true);
-                          try {
-                            var perm = await Geolocator.checkPermission();
-                            if (perm == LocationPermission.denied) {
-                              perm = await Geolocator.requestPermission();
-                            }
-                            if (perm == LocationPermission.whileInUse ||
-                                perm == LocationPermission.always) {
-                              final pos = await Geolocator.getCurrentPosition();
-                              final address = await vm.reverseGeocode(
-                                pos.latitude,
-                                pos.longitude,
-                              );
-                              setModalState(() {
-                                lat = pos.latitude;
-                                lng = pos.longitude;
-                                if (address != null &&
-                                    ubicacionCtrl.text.trim().isEmpty) {
-                                  ubicacionCtrl.text = address;
-                                }
-                              });
-                            }
-                          } catch (_) {}
-                          setModalState(() => gettingLoc = false);
-                        },
-                  icon: const Icon(Icons.my_location),
-                  label: Text(
-                    lat != null
-                        ? 'Ubicación adjunta (${lat!.toStringAsFixed(4)}, ${lng!.toStringAsFixed(4)})'
-                        : 'Adjuntar mi ubicación GPS',
+                if (reporte == null)
+                  OutlinedButton.icon(
+                    onPressed: gettingLoc
+                        ? null
+                        : () async {
+                            final vm = context.read<DashboardViewModel>();
+                            setModalState(() => gettingLoc = true);
+                            try {
+                              var perm = await Geolocator.checkPermission();
+                              if (perm == LocationPermission.denied) {
+                                perm = await Geolocator.requestPermission();
+                              }
+                              if (perm == LocationPermission.whileInUse ||
+                                  perm == LocationPermission.always) {
+                                final pos =
+                                    await Geolocator.getCurrentPosition();
+                                final address = await vm.reverseGeocode(
+                                  pos.latitude,
+                                  pos.longitude,
+                                );
+                                setModalState(() {
+                                  lat = pos.latitude;
+                                  lng = pos.longitude;
+                                  if (address != null &&
+                                      ubicacionCtrl.text.trim().isEmpty) {
+                                    ubicacionCtrl.text = address;
+                                  }
+                                });
+                              }
+                            } catch (_) {}
+                            setModalState(() => gettingLoc = false);
+                          },
+                    icon: const Icon(Icons.my_location),
+                    label: Text(
+                      lat != null
+                          ? 'Ubicación adjunta (${lat!.toStringAsFixed(4)}, ${lng!.toStringAsFixed(4)})'
+                          : 'Adjuntar mi ubicación GPS',
+                    ),
                   ),
-                ),
                 const SizedBox(height: 14),
                 ElevatedButton(
-                  onPressed: () async {
-                    if (ubicacionCtrl.text.trim().isEmpty ||
-                        descCtrl.text.trim().isEmpty) {
-                      return;
-                    }
-                    final vm = context.read<DashboardViewModel>();
-                    try {
-                      await vm.createReporte(
-                        tipo: tipoCtrl.text.trim(),
-                        ubicacion: ubicacionCtrl.text.trim(),
-                        descripcion: descCtrl.text.trim(),
-                        latitud: lat,
-                        longitud: lng,
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text('Error: $e')));
-                      }
-                    }
-                  },
-                  child: const Text('Enviar reporte'),
+                  onPressed: saving || gettingLoc
+                      ? null
+                      : () async {
+                          final tipo = tipoCtrl.text.trim();
+                          final ubicacion = ubicacionCtrl.text.trim();
+                          final descripcion = descCtrl.text.trim();
+                          if (tipo.isEmpty ||
+                              ubicacion.isEmpty ||
+                              descripcion.isEmpty) {
+                            _notice(
+                              'Completa el tipo, la ubicación y la descripción.',
+                            );
+                            return;
+                          }
+                          final vm = context.read<DashboardViewModel>();
+                          setModalState(() => saving = true);
+                          try {
+                            if (reporte == null) {
+                              await vm.createReporte(
+                                tipo: tipo,
+                                ubicacion: ubicacion,
+                                descripcion: descripcion,
+                                latitud: lat,
+                                longitud: lng,
+                              );
+                            } else {
+                              await vm.updateReporte(
+                                reporte.id.toString(),
+                                tipo: tipo,
+                                ubicacion: ubicacion,
+                                descripcion: descripcion,
+                              );
+                            }
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          } catch (e) {
+                            _notice(
+                              'No se pudo guardar el incidente. Revisa tu conexión y los datos.',
+                            );
+                            if (ctx.mounted)
+                              setModalState(() => saving = false);
+                          }
+                        },
+                  child: Text(
+                    reporte == null ? 'Enviar reporte' : 'Guardar cambios',
+                  ),
                 ),
               ],
             ),
@@ -159,6 +191,45 @@ class _IncidentesViewState extends State<IncidentesView> {
         ),
       ),
     );
+  }
+
+  void _notice(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _deleteReporte(ReporteModel reporte) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar incidente'),
+        content: const Text(
+          'El incidente se eliminará de la lista de forma permanente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<DashboardViewModel>().deleteReporte(
+        reporte.id.toString(),
+      );
+      _notice('Incidente eliminado.');
+    } catch (_) {
+      _notice(
+        'No se pudo eliminar el incidente. Revisa tu conexión y permisos.',
+      );
+    }
   }
 
   @override
@@ -177,7 +248,7 @@ class _IncidentesViewState extends State<IncidentesView> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: ElevatedButton.icon(
-                onPressed: _showCreateModal,
+                onPressed: _showReporteModal,
                 icon: const Icon(Icons.add_location_alt_outlined),
                 label: const Text('Reportar incidente'),
               ),
@@ -300,6 +371,34 @@ class _IncidentesViewState extends State<IncidentesView> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   isThreeLine: true,
+                                  trailing:
+                                      _onlyMine &&
+                                          vm.canManageReportes &&
+                                          r.id != null &&
+                                          !r.id.toString().startsWith(
+                                            'offline_',
+                                          )
+                                      ? PopupMenuButton<bool>(
+                                          tooltip: 'Opciones del incidente',
+                                          onSelected: (delete) {
+                                            if (delete) {
+                                              _deleteReporte(r);
+                                            } else {
+                                              _showReporteModal(r);
+                                            }
+                                          },
+                                          itemBuilder: (_) => const [
+                                            PopupMenuItem(
+                                              value: false,
+                                              child: Text('Editar'),
+                                            ),
+                                            PopupMenuItem(
+                                              value: true,
+                                              child: Text('Eliminar'),
+                                            ),
+                                          ],
+                                        )
+                                      : null,
                                 ),
                               );
                             },

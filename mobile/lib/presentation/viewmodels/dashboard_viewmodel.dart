@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../core/network/api_service.dart';
 import '../../domain/models/models.dart';
 
@@ -12,6 +13,7 @@ class DashboardViewModel extends ChangeNotifier {
   String? _error;
 
   List<AlertaModel> _alertas = [];
+  bool _canManageReportes = false;
   List<ReporteModel> _myReportes = [];
   List<ReporteModel> _allReportes = [];
   List<ConsentimientoModel> _consentimientos = [];
@@ -22,6 +24,7 @@ class DashboardViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
   List<AlertaModel> get alertas => _alertas;
+  bool get canManageReportes => _canManageReportes;
   List<ReporteModel> get myReportes => _myReportes;
   List<ReporteModel> get allReportes => _allReportes;
   List<ConsentimientoModel> get consentimientos => _consentimientos;
@@ -45,6 +48,7 @@ class DashboardViewModel extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
+      _canManageReportes = await api.canManageReportes();
       final results = await Future.wait([
         api.getAlertas().catchError((_) => <dynamic>[]),
         api.getMyReportes().catchError((_) => <dynamic>[]),
@@ -67,7 +71,9 @@ class DashboardViewModel extends ChangeNotifier {
           .map((e) => ReporteModel.fromJson(Map<String, dynamic>.from(e)))
           .toList();
       _consentimientos = (results[3] as List)
-          .map((e) => ConsentimientoModel.fromJson(Map<String, dynamic>.from(e)))
+          .map(
+            (e) => ConsentimientoModel.fromJson(Map<String, dynamic>.from(e)),
+          )
           .toList();
       _latestBreaches = (results[4] as List)
           .map((e) => Map<String, dynamic>.from(e))
@@ -133,6 +139,26 @@ class DashboardViewModel extends ChangeNotifier {
       latitud: latitud,
       longitud: longitud,
     );
+    await loadAll();
+  }
+
+  Future<void> updateReporte(
+    String id, {
+    required String tipo,
+    required String ubicacion,
+    required String descripcion,
+  }) async {
+    await api.updateReporte(
+      id,
+      tipo: tipo,
+      ubicacion: ubicacion,
+      descripcion: descripcion,
+    );
+    await loadAll();
+  }
+
+  Future<void> deleteReporte(String id) async {
+    await api.deleteReporte(id);
     await loadAll();
   }
 

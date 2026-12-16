@@ -839,6 +839,63 @@ class ApiService {
   // ============================================
   // REPORTES / INCIDENTES (Firestore + Caché Offline)
   // ============================================
+  Future<bool> canManageReportes() => _useFirebaseMode();
+
+  Future<void> updateReporte(
+    String id, {
+    required String tipo,
+    required String ubicacion,
+    required String descripcion,
+  }) async {
+    final path = await _editableReportePath(id);
+    final fields = {
+      'tipo_contaminante': tipo.trim(),
+      'ubicacion': ubicacion.trim(),
+      'descripcion': descripcion.trim(),
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (fields['tipo_contaminante']!.isEmpty ||
+        fields['tipo_contaminante']!.length > 120 ||
+        fields['ubicacion']!.isEmpty ||
+        fields['ubicacion']!.length > 300 ||
+        fields['descripcion']!.isEmpty ||
+        fields['descripcion']!.length > 2000) {
+      throw ApiException('Revisa la longitud de los campos del incidente.');
+    }
+    final mask = fields.keys
+        .map((key) => 'updateMask.fieldPaths=$key')
+        .join('&');
+    await _firestoreRequest(
+      '$path?$mask&currentDocument.exists=true',
+      method: 'PATCH',
+      data: {'fields': _encodeFields(fields)},
+    );
+  }
+
+  Future<void> deleteReporte(String id) async {
+    final path = await _editableReportePath(id);
+    await _firestoreRequest(path, method: 'DELETE');
+    final uid = await _getUid();
+    for (final key in ['cache_my_reportes_$uid', 'cache_all_reportes']) {
+      final items = await _readCachedList(key);
+      await _saveCache(
+        key,
+        items.where((item) => item is! Map || item['id'] != id).toList(),
+      );
+    }
+  }
+
+  Future<String> _editableReportePath(String id) async {
+    if (!await canManageReportes()) {
+      throw ApiException('Esta operación requiere el servicio Firebase.');
+    }
+    if (await _getUid() == null) throw ApiException('Sesión no iniciada', 401);
+    if (id.isEmpty || id.startsWith('offline_') || id.contains('/')) {
+      throw ApiException('El incidente debe estar sincronizado.');
+    }
+    return '/reportes/${Uri.encodeComponent(id)}';
+  }
+
   Future<List<dynamic>> getMyReportes() async {
     if (!await _useFirebaseMode()) {
       final res = await _legacyRequest('/reportes');
