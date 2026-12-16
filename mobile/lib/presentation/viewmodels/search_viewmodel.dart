@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
+
 import '../../core/network/api_service.dart';
 
 class SearchViewModel extends ChangeNotifier {
@@ -25,17 +28,36 @@ class SearchViewModel extends ChangeNotifier {
     _isLoading = true;
     _error = null;
     notifyListeners();
+    const monitor = bool.fromEnvironment('DATAGUARD_MONITOR_QA') && kDebugMode;
+    final clock = monitor ? (Stopwatch()..start()) : null;
+    final trace = monitor ? developer.TimelineTask() : null;
+    trace?.start('dataguard.search');
+    var outcome = 'error';
+
     try {
       final params = <String, dynamic>{
         if (queryText.trim().isNotEmpty) 'q': queryText.trim(),
         if (_selectedType.isNotEmpty) 'type': _selectedType,
       };
-      final res = await api.search(params);
+      trace?.start('dataguard.search.api');
+      final Map<String, dynamic> res;
+      try {
+        res = await api.search(params);
+      } finally {
+        trace?.finish();
+      }
       final raw = (res['results'] as List?) ?? (res['data'] as List?) ?? [];
       _results = raw.map((e) => Map<String, dynamic>.from(e)).toList();
+      outcome = 'ok';
     } catch (e) {
       _error = e.toString();
     } finally {
+      if (clock != null) {
+        clock.stop();
+        final duration = clock.elapsedMilliseconds;
+        trace?.finish(arguments: {'outcome': outcome, 'duration_ms': duration});
+        debugPrint('dataguard.search outcome=$outcome duration_ms=$duration');
+      }
       _isLoading = false;
       notifyListeners();
     }

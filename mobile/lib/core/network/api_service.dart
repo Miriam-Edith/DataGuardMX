@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../domain/models/ci_pipeline.dart';
 import '../config/api_config.dart';
 
 class ApiException implements Exception {
@@ -1283,89 +1284,45 @@ class ApiService {
   // ============================================
   // CI PIPELINE AGENT
   // ============================================
-  Future<Map<String, dynamic>> getCIPipeline() async {
-    if (!await _useFirebaseMode()) {
-      final res = await _legacyRequest('/ci/pipeline');
-      return Map<String, dynamic>.from(res);
-    }
-    return {
-      'workflowFile': '.github/workflows/ci.yml',
-      'overallStatus': 'success',
-      'agentSummary':
-          'Pipeline autónomo Firebase + Caché Offline operativo en proyecto ${ApiConfig.firebaseProjectId}.',
-      'stages': [
-        {
-          'id': 'flutter-mvvm',
-          'order': 1,
-          'name': 'Flutter MVVM + Offline Cache',
-          'job': 'mobile-flutter-mvvm',
-          'status': 'success',
-          'durationSec': 14,
-          'summary': 'Auth Firebase REST + Firestore + cola offline listos.',
-          'checks': [
-            'flutter analyze',
-            'flutter test',
-            'SharedPreferences cache',
-          ],
-        },
-        {
-          'id': 'firebase-hosting',
-          'order': 2,
-          'name': 'PWA Angular + Firestore Rules',
-          'job': 'web-pwa-angular',
-          'status': 'success',
-          'durationSec': 12,
-          'summary': 'PWA publicada en https://h-awp-5e38c.web.app.',
-          'checks': ['ng build', 'ngsw-worker.js', 'firestore.rules'],
-        },
-      ],
-    };
-  }
-
-  Future<Map<String, dynamic>> analyzeCIPipeline({
-    String prompt = '',
-    bool runLiveChecks = false,
-    String? simulateFailureStage,
-  }) async {
-    if (!await _useFirebaseMode()) {
-      final res = await _legacyRequest(
-        '/ci/analyze',
-        method: 'POST',
-        data: {
-          'prompt': prompt,
-          'runLiveChecks': runLiveChecks,
-          'simulateFailureStage': ?simulateFailureStage,
-        },
-      );
-      return Map<String, dynamic>.from(res);
-    }
-
-    final base = await getCIPipeline();
-    final stages = List<Map<String, dynamic>>.from(
-      (base['stages'] as List).map((e) => Map<String, dynamic>.from(e)),
+  Future<CiPipeline> getCIPipeline() async {
+    const base =
+        'https://api.github.com/repos/Miriam-Edith/DataGuardMX/actions';
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 15),
+        headers: {'Accept': 'application/vnd.github+json'},
+      ),
     );
-    if (simulateFailureStage != null) {
-      for (final s in stages) {
-        if (s['id'] == simulateFailureStage) {
-          s['status'] = 'failed';
-          s['liveLog'] = '[SIMULACIÓN] Error en ${s['name']}';
-        }
+
+    try {
+      final response = await dio.get<Map<String, dynamic>>(
+        '$base/workflows/ci.yml/runs',
+        queryParameters: {'per_page': 1},
+      );
+      final runs =
+          response.data?['workflow_runs'] as List<dynamic>? ?? const [];
+      final run = runs.whereType<Map<String, dynamic>>().firstOrNull;
+      if (run == null || run['id'] is! int) {
+        throw ApiException('GitHub todavía no registra ejecuciones de CI.');
       }
+      final jobsResponse = await dio.get<Map<String, dynamic>>(
+        '$base/runs/${run['id']}/jobs',
+        queryParameters: {'filter': 'latest', 'per_page': 100},
+      );
+      final jobs = jobsResponse.data?['jobs'] as List<dynamic>? ?? const [];
+      return CiPipeline.fromGitHub(run, jobs);
+    } on DioException catch (error) {
+      final code = error.response?.statusCode;
+      throw ApiException(
+        code == 403 || code == 429
+            ? 'GitHub limitó las consultas. Intenta actualizar más tarde.'
+            : 'No se pudo consultar GitHub Actions. Revisa la conexión.',
+        code,
+      );
+    } finally {
+      dio.close();
     }
-    return {
-      ...base,
-      'overallStatus': simulateFailureStage != null ? 'failed' : 'success',
-      'stages': stages,
-      'agentReply': simulateFailureStage != null
-          ? 'Fallo simulado detectado en $simulateFailureStage.'
-          : (prompt.isNotEmpty
-                ? 'Diagnóstico autónomo para "$prompt": Firebase Auth, Firestore y caché offline activos.'
-                : 'Diagnóstico en vivo completado: todos los módulos móviles y PWA listos.'),
-      'recommendations': [
-        'Mantén activada la sincronización offline para guardar reportes sin red',
-        'Verifica reglas de seguridad en web-pwa/firestore.rules',
-      ],
-    };
   }
 
   // ============================================

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/config/app_theme.dart';
+import '../../domain/models/ci_pipeline.dart';
 import '../viewmodels/ci_agent_viewmodel.dart';
 
 class CIAgentView extends StatefulWidget {
@@ -12,60 +16,40 @@ class CIAgentView extends StatefulWidget {
 }
 
 class _CIAgentViewState extends State<CIAgentView> {
-  final _promptCtrl = TextEditingController();
+  Timer? _refresh;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<CIAgentViewModel>().loadPipeline();
+      if (!mounted) return;
+      final vm = context.read<CIAgentViewModel>();
+      unawaited(vm.loadPipeline());
+      _refresh = Timer.periodic(const Duration(seconds: 20), (_) {
+        if (vm.pipeline?.status.active == true && vm.error == null) {
+          unawaited(vm.loadPipeline());
+        }
+      });
     });
   }
 
   @override
   void dispose() {
-    _promptCtrl.dispose();
+    _refresh?.cancel();
     super.dispose();
-  }
-
-  Color _statusColor(String status) {
-    switch (status) {
-      case 'success':
-        return AppTheme.success;
-      case 'failed':
-        return AppTheme.danger;
-      case 'skipped':
-        return Colors.white38;
-      default:
-        return AppTheme.warning;
-    }
-  }
-
-  IconData _statusIcon(String status) {
-    switch (status) {
-      case 'success':
-        return Icons.check_circle;
-      case 'failed':
-        return Icons.cancel;
-      case 'skipped':
-        return Icons.skip_next;
-      default:
-        return Icons.hourglass_top;
-    }
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<CIAgentViewModel>();
-    final stages = vm.stages;
-    final overallOk = vm.overallStatus == 'success';
+    final run = vm.pipeline;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Agente CI'),
+        title: const Text('Agente CI móvil'),
         actions: [
           IconButton(
-            tooltip: 'Actualizar',
+            tooltip: 'Actualizar GitHub Actions',
             icon: const Icon(Icons.refresh),
             onPressed: vm.isLoading ? null : vm.loadPipeline,
           ),
@@ -74,267 +58,139 @@ class _CIAgentViewState extends State<CIAgentView> {
       body: RefreshIndicator(
         onRefresh: vm.loadPipeline,
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
-            // Tarjeta resumen del Agente
+            if (vm.isLoading) const LinearProgressIndicator(),
+            if (vm.error != null)
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.cloud_off_outlined,
+                    color: AppTheme.warning,
+                  ),
+                  title: Text(vm.error!),
+                  subtitle: run == null
+                      ? null
+                      : const Text('Se muestra la última consulta exitosa.'),
+                ),
+              ),
             Card(
-              color: (overallOk ? AppTheme.primary : AppTheme.danger)
-                  .withValues(alpha: 0.12),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.smart_toy_outlined,
-                          color: overallOk ? AppTheme.primary : AppTheme.danger,
-                        ),
-                        const Text(
-                          'Agente CI — DataGuardMX',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Chip(
-                          label: Text(
-                            vm.isLoading
-                                ? 'Actualizando'
-                                : overallOk
-                                ? 'Correcto'
-                                : 'Bloqueado',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          backgroundColor:
-                              (overallOk ? AppTheme.success : AppTheme.danger)
-                                  .withValues(alpha: 0.25),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
                     Text(
-                      vm.agentReply.isNotEmpty
-                          ? vm.agentReply
-                          : 'Cargando diagnóstico del pipeline...',
-                      style: const TextStyle(fontSize: 13),
+                      'GitHub Actions',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                    if (vm.recommendations.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      ...vm.recommendations.map(
-                        (r) => Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            '• $r',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ),
+                    if (run != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Ejecución #${run.runId} · ${run.branch}',
+                        style: const TextStyle(color: AppTheme.mutedText),
+                      ),
+                      const SizedBox(height: 8),
+                      _StatusLabel(status: run.status),
+                    ],
+                    const SizedBox(height: 8),
+                    Text(vm.diagnosis),
+                    if (run != null && run.steps.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        '${run.finished} de ${run.steps.length} pasos finalizados',
+                      ),
+                      const SizedBox(height: 6),
+                      LinearProgressIndicator(
+                        value: run.finished / run.steps.length,
                       ),
                     ],
+                    if (run != null)
+                      TextButton.icon(
+                        icon: const Icon(Icons.copy_outlined),
+                        label: const Text('Copiar enlace de la ejecución'),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: run.url));
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Enlace copiado')),
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-
-            // Acciones rápidas del Agente
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: vm.isLoading
-                      ? null
-                      : () => vm.analyze(runLiveChecks: true),
-                  icon: const Icon(Icons.play_arrow, size: 18),
-                  label: const Text('Ejecutar diagnóstico en vivo'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: vm.isLoading
-                      ? null
-                      : () => vm.analyze(
-                          prompt: 'Simular fallo en Flutter Test',
-                          simulateFailureStage: 'flutter-analyze',
-                        ),
-                  icon: const Icon(Icons.bug_report_outlined, size: 18),
-                  label: const Text('Simular fallo'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Consulta al Agente
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _promptCtrl,
-                    decoration: const InputDecoration(
-                      hintText: 'Pregunta sobre seguridad, Flutter o PWA...',
-                      prefixIcon: Icon(Icons.auto_awesome),
-                    ),
-                    onSubmitted: (v) {
-                      vm.analyze(prompt: v);
-                      _promptCtrl.clear();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: vm.isLoading
-                      ? null
-                      : () {
-                          vm.analyze(prompt: _promptCtrl.text);
-                          _promptCtrl.clear();
-                        },
-                  icon: const Icon(Icons.send),
-                ),
-              ],
-            ),
-
-            if (vm.isLoading) ...[
+            if (run != null && run.steps.isNotEmpty) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-
-            const SizedBox(height: 20),
-            const Text(
-              'Flujo Gráfico del Pipeline CI',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-
-            // Grafo vertical conectado de pasos del Pipeline CI
-            ...List.generate(stages.length, (i) {
-              final s = stages[i];
-              final status = s['status']?.toString() ?? 'pending';
-              final color = _statusColor(status);
-              final checks = (s['checks'] as List? ?? [])
-                  .map((e) => e.toString())
-                  .toList();
-
-              return Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Column(
-                        children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: color.withValues(alpha: 0.18),
-                            child: Icon(
-                              _statusIcon(status),
-                              color: color,
-                              size: 22,
-                            ),
-                          ),
-                          if (i < stages.length - 1)
-                            Container(
-                              width: 2,
-                              height: 44,
-                              color: color.withValues(alpha: 0.45),
-                            ),
-                        ],
+              Text(
+                'Pasos del trabajo móvil',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              for (final (i, step) in run.steps.indexed)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 7),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      radius: 15,
+                      backgroundColor: step.status.color.withValues(
+                        alpha: 0.16,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${s['order']}. ${s['name']}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${s['durationSec'] ?? 0}s',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: color,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  s['job']?.toString() ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppTheme.secondary,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  s['summary']?.toString() ?? '',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                                if (s['liveLog'] != null) ...[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    s['liveLog'].toString(),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: color,
-                                    ),
-                                  ),
-                                ],
-                                if (checks.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: checks
-                                        .map(
-                                          (c) => Chip(
-                                            label: Text(
-                                              c,
-                                              style: const TextStyle(
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                      foregroundColor: step.status.color,
+                      child: Text('${i + 1}'),
+                    ),
+                    title: Text(step.name),
+                    subtitle: _StatusLabel(status: step.status),
+                    trailing: step.duration == null
+                        ? null
+                        : Text('${step.duration!.inSeconds} s'),
                   ),
-                ],
-              );
-            }),
+                ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({required this.status});
+
+  final CiStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon) = switch (status) {
+      CiStatus.pending => ('En espera', Icons.schedule),
+      CiStatus.running => ('En ejecución', Icons.play_circle_outline),
+      CiStatus.success => ('Aprobado', Icons.check_circle_outline),
+      CiStatus.failed => ('Falló', Icons.error_outline),
+      CiStatus.cancelled => ('Cancelado', Icons.cancel_outlined),
+      CiStatus.skipped => ('Omitido', Icons.skip_next_outlined),
+      CiStatus.unknown => ('Sin estado', Icons.help_outline),
+    };
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: status.color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(label, style: TextStyle(color: status.color)),
+        ),
+      ],
+    );
+  }
+}
+
+extension on CiStatus {
+  Color get color => switch (this) {
+    CiStatus.success => AppTheme.success,
+    CiStatus.running => AppTheme.secondary,
+    CiStatus.failed => AppTheme.danger,
+    CiStatus.pending => AppTheme.warning,
+    _ => AppTheme.mutedText,
+  };
 }

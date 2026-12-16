@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/config/api_config.dart';
 import '../../core/config/app_theme.dart';
+import '../../core/feature_flags.dart';
+import '../../core/validators.dart';
 import '../viewmodels/auth_viewmodel.dart';
 
 class LoginView extends StatefulWidget {
@@ -22,6 +25,7 @@ class _LoginViewState extends State<LoginView> {
 
   bool _isRegister = false;
   bool _obscurePass = true;
+  bool _showPasswordMeter = FeatureFlags.newPasswordMeterDefault;
   String _selectedRole = 'ciudadano';
 
   @override
@@ -337,9 +341,7 @@ class _LoginViewState extends State<LoginView> {
                                 labelText: 'Correo electrónico',
                                 prefixIcon: Icon(Icons.email_outlined),
                               ),
-                              validator: (v) => (v == null || !v.contains('@'))
-                                  ? 'Correo inválido'
-                                  : null,
+                              validator: validateEmail,
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
@@ -363,6 +365,42 @@ class _LoginViewState extends State<LoginView> {
                                   ? 'Mínimo 6 caracteres'
                                   : null,
                             ),
+                            if (kDebugMode)
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: const Text('Indicador de fortaleza'),
+                                subtitle: const Text(
+                                  'Demostrador de depuración',
+                                ),
+                                value: _showPasswordMeter,
+                                onChanged: (enabled) => setState(
+                                  () => _showPasswordMeter = enabled,
+                                ),
+                              ),
+                            if (kDebugMode && _showPasswordMeter)
+                              ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: _passCtrl,
+                                builder: (context, value, _) {
+                                  final score = passwordStrength(value.text);
+                                  const levels = [
+                                    'Muy débil',
+                                    'Débil',
+                                    'Media',
+                                    'Fuerte',
+                                  ];
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text('Fortaleza: ${levels[score]}'),
+                                      const SizedBox(height: 6),
+                                      LinearProgressIndicator(
+                                        value: (score + 1) / 4,
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
                             if (!_isRegister)
                               Align(
                                 alignment: Alignment.centerRight,
