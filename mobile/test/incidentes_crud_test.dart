@@ -6,12 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 class _ReportesApi extends ApiService {
-  Map<String, dynamic>? reporte = {
-    'id': 'fixture',
-    'tipo_contaminante': 'Prueba',
-    'ubicacion': 'Sitio ficticio',
-    'descripcion': 'Descripción inicial',
-  };
+  Map<String, dynamic>? reporte;
 
   @override
   Future<bool> canManageReportes() async => true;
@@ -35,6 +30,24 @@ class _ReportesApi extends ApiService {
   Future<Map<String, dynamic>> performFullSecurityCheck() async => {};
 
   @override
+  Future<Map<String, dynamic>> createReporte({
+    required String tipo,
+    required String ubicacion,
+    required String descripcion,
+    double? latitud,
+    double? longitud,
+  }) async {
+    final created = {
+      'id': 'fixture',
+      'tipo_contaminante': tipo,
+      'ubicacion': ubicacion,
+      'descripcion': descripcion,
+    };
+    reporte = created;
+    return created;
+  }
+
+  @override
   Future<void> updateReporte(
     String id, {
     required String tipo,
@@ -53,7 +66,7 @@ class _ReportesApi extends ApiService {
 }
 
 void main() {
-  testWidgets('edita y elimina un incidente propio con confirmación', (
+  testWidgets('crea, consulta, edita y elimina un incidente propio', (
     tester,
   ) async {
     final api = _ReportesApi();
@@ -67,6 +80,15 @@ void main() {
         child: const MaterialApp(home: Scaffold(body: IncidentesView())),
       ),
     );
+    await tester.tap(find.text('Reportar incidente'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), 'Sitio ficticio');
+    await tester.enterText(find.byType(TextField).last, 'Descripción inicial');
+    final send = find.text('Enviar reporte');
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Descripción inicial'), findsOneWidget);
     expect(find.byTooltip('Opciones del incidente'), findsNothing);
     await tester.tap(find.text('Míos'));
     await tester.pumpAndSettle();
